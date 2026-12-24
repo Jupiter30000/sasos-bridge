@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SasOS Bridge
+Comment=Открыть файл Windows через Wine
+Exec=/usr/bin/sas-bridge %f
+Terminal=false
+Icon=sas-bridge
+Categories=Utility;Emulator;
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msi;application/x-msdos-program;application/x-bat;application/x-msdos-windows;application/x-sasos-batch;
+

@@ -1,0 +1,64 @@
+#!/usr/bin/python3
+"""SasOS Bridge. Only interactively approved local files go to Wine."""
+import os,sys,stat,subprocess,shutil,re
+from pathlib import Path
+import gi
+gi.require_version("Gtk","3.0")
+from gi.repository import Gtk
+
+EXT={".exe":"Программа Windows",".msi":"Установщик Windows",".bat":"Командный файл",".cmd":"Командный файл"}
+PREFIX=Path.home()/".local/share/sasos/bridge/prefix"
+def command(p):
+    ext=p.suffix.lower()
+    if ext not in EXT or not p.is_absolute() or not stat.S_ISREG(p.lstat().st_mode):
+        raise ValueError("Выберите обычный локальный файл EXE, MSI, BAT или CMD.")
+    if ext in (".bat",".cmd"):
+        if not re.fullmatch(r"[\w .-]+",p.name) or p.name.startswith(("-"," ")):
+            raise ValueError("Для запуска скрипта используйте в имени буквы, цифры, пробелы, точки, дефисы и подчёркивания.")
+        return ["/usr/bin/wine","cmd.exe","/d","/c","call",p.name]
+    if ext==".msi":return ["/usr/bin/wine","msiexec.exe","/i",str(p)]
+    return ["/usr/bin/wine",str(p)]
+
+def info(s):
+    d=Gtk.MessageDialog(text=s,buttons=Gtk.ButtonsType.CLOSE)
+    d.run();d.destroy()
+def choose():
+    d=Gtk.FileChooserDialog(title="SasOS Bridge   /   Выберите файл Windows",action=Gtk.FileChooserAction.OPEN)
+    d.add_buttons("Отмена",Gtk.ResponseType.CANCEL,"Продолжить",Gtk.ResponseType.OK)
+    d.set_current_folder(str(Path.home()))
+    flt=Gtk.FileFilter();flt.set_name("Программы и сценарии Windows")
+    for e in EXT:flt.add_pattern("*."+"".join("["+c+c.upper()+"]" for c in e[1:]))
+    d.add_filter(flt)
+    name=d.get_filename() if d.run()==Gtk.ResponseType.OK else None
+    d.destroy()
+    return Path(name) if name else None
+
+def main():
+    if os.getuid()==0:raise ValueError("Откройте Bridge от имени обычного пользователя.")
+    p=Path(sys.argv[1]).absolute() if len(sys.argv)>1 else choose()
+    if not p:return
+    cmd=command(p)
+    d=Gtk.MessageDialog(text="Запустить через Wine?",message_type=Gtk.MessageType.WARNING)
+    d.set_title("SasOS Bridge")
+    d.format_secondary_text(EXT[p.suffix.lower()]+"\n"+str(p)+"\n\nПрограмма получит доступ к вашим файлам и сети. Запускайте только файлы из доверенного источника.")
+    d.add_button("Отмена",Gtk.ResponseType.CANCEL)
+    if p.suffix.lower() in (".bat",".cmd"):d.add_button("Прочитать",2)
+    d.add_button("Запустить",Gtk.ResponseType.OK)
+    d.set_default_response(Gtk.ResponseType.CANCEL)
+    choice=d.run();d.destroy()
+    while Gtk.events_pending():Gtk.main_iteration()
+    if choice==2:
+        subprocess.Popen(["/usr/bin/kate",str(p)])
+        return
+    if choice!=Gtk.ResponseType.OK:return
+    if not os.access(cmd[0],os.X_OK):raise ValueError("Установите пакеты wine и wine64 из репозитория Debian.")
+    PREFIX.mkdir(parents=True,exist_ok=True,mode=0o700)
+    env=dict(os.environ,WINEPREFIX=str(PREFIX),WINEDEBUG="-all")
+    if p.suffix.lower() in (".bat",".cmd") and shutil.which("konsole"):
+        cmd=["/usr/bin/konsole","--hold","--workdir",str(p.parent),"-e",*cmd]
+    code=subprocess.run(cmd,cwd=p.parent,env=env).returncode
+    if code:info(f"Программа завершилась с кодом {code}. Проверьте совместимость с Wine и наличие библиотек.")
+if __name__=="__main__":
+    try:main()
+    except Exception as e:info(str(e))
+
